@@ -1,0 +1,25 @@
+# check profiles in aws cli
+aws configure list-profiles 
+aws configure list #current
+
+#cdk deploy - takes by default the region configured in the defualt profile + corresponding linked to IAM identity - AWS account
+
+How can specify the environment where to deploy? Keep in mind that for that specific region you have to deploy bootstrap cdktoolkit
+
+#1. create new named profile and pass all infor through it
+aws configure --profile dev-env
+cdk deploy --profile dev-env
+
+#2. Hardcode using cdk.StackProps env with region and account
+
+#3. Using environment variables:
+export AWS_DEV_ACCOUNT='123'
+export AWS_DEV_REGION='us-east-1'
+
+process is a global object in Node.js that gives you information and control about the current running Node process.
+env is a property on process that contains all environment variables as key-value pairs (all values are strings).
+
+env: {
+      account: process.env.AWS.DEV_ACCOUNT,
+      region: process.env.AWS_DEV_REGION
+}

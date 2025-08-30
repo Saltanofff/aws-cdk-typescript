@@ -1,0 +1,68 @@
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+
+# Install Node.js LTS (CDK supports >= 16.x)
+nvm install --lts
+nvm use --lts
+
+# Optional: verify
+node -v
+npm -v
+
+mkdir my-cdk-app && cd my-cdk-app
+npm init -y //This creates a package.json
+
+!!! THIS IS PART FOR GLOBAL INSTALLATION, NOT APPLICABLE FOR CI/CD
+//when we run npm install -g typescript - it will be installed in a local home folder under ~/.nvm  directory which nvm add also to the PATH when used for node.js installation 
+//so you can run tsc to compile ts to js directly 
+//same when we install cdk, sudo npm install -g aws-cdk
+    //The global CDK CLI package itself has a package.json in its source — this is the CDK package’s own internal manifest.
+    //That internal package.json lists ts-node as a dependency because CDK needs it to run TypeScript apps.
+    //npm automatically installs all dependencies of the CDK package, including ts-node.
+
+npm install --save-dev typescript ts-node @types/node aws-cdk //npm installs the package locally into node_modules, and records it under devDependencies in package.json
+
+//These are packages you need only during development, not when the app is running in production.
+    //Examples: compilers, linters, testing libraries, CDK CLI, build tools.
+    //typescript → compiler
+    //ts-node → run TS directly without compiling it as npx ts-node bin/my-cdk-app.ts
+        //Useful for local development and running CDK CLI commands that reference your TS code (like cdk synth or cdk deploy).
+        //It dynamically compiles TS in memory and executes it.
+    //@types/node → Node.js type definitions
+        //Think of @types/node as a cheat sheet for TypeScript:
+        //It tells TypeScript: “Hey, Node has this function, it takes these arguments, and returns this type.”
+        //It does not ship code or affect runtime; it’s just for type safety. So if we use import * as fs from "fs"; we can test fs methods
+        //during compile time when we use const content = fs.readFileSync("file.txt", "utf-8");
+
+    //aws-cdk (CLI)
+//when we use dev installation tsc executable is installed in ./node_modules/.bin/tsc of the project which is not in the PATH
+//in order to run it we need to use npx such as npx tsc --init
+    //So when you run:
+    //npx tsc --init
+    //npx finds the locally installed tsc in your project.
+    //You don’t need a global TypeScript install.
+    //This ensures that everyone working on your project uses the exact same TypeScript version (the one in package.json).
+
+npx tsc --version - confirm tsc version
+
+# CDK core libraries
+npm install aws-cdk-lib constructs
+
+#Init typescript config
+npx tsc --init  //This generates tsconfig
+
+#Initialize CDK project
+npx cdk init app --language typescript //This scaffolds a CDK project with bin/ and lib/ directories, and generates boilerplate code.
+
+npx cdk synth     # Generates CloudFormation template
+    //CDK internally uses ts-node (or the local ts-node in devDependencies) to compile your TypeScript in memory and execute it.
+    //It does not write .js files to disk by default.
+
+//Using npx cdk synth
+    npx will first look for a local version of CDK in your project’s node_modules/.bin.
+    If it doesn’t find it locally, it will fall back to the global version.
+    So, if no local CDK installed (like with devDependencies), npx cdk synth effectively runs the same global CDK as cdk synth
+
+
+npx cdk bootstrap # Prepares your AWS account for CDK
+npx cdk deploy    # Deploys the stack
+

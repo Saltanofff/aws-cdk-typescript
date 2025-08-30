@@ -1,0 +1,6 @@
+cdk bootstrap --profile default 640168424754/us-east-1
+
+aws cloudformation delete-stack --stack-name CDKToolkit --region <your-region>
+aws s3 rm s3://<bootstrap-bucket-name> --recursive
+
+

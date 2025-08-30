@@ -1,0 +1,132 @@
+#Creates an empty AWS CDK app - app is the name of this specific template
+#The templates use the name of the project folder to generate names for files and classes inside your new app
+cdk init app --language typescript
+
+when you run above: 
+my-cdk-app/
+├── bin/
+│   └── my-cdk-app.ts    # Entry point (runs when you 'cdk deploy')
+├── lib/
+│   └── my-cdk-app-stack.ts  # Stack definition
+├── package.json
+├── tsconfig.json
+This separation keeps the deployment wiring (bin) separate from the infrastructure code (lib).
+bin/ = App entry point (wires things together)
+lib/ = Stack definitions (infrastructure details)
+tsc compiles both into JavaScript so CDK can run it.
+
+
+#You can add a build hook in package.json so you don’t have to remember and run as npm run cdk-deploy
+"scripts": {
+  "cdk-deploy": "npm run build && cdk deploy"
+}
+
+cdk synth         # if app contains only one stack
+cdk synth MyStack
+cdk synth Stack1 Stack2
+cdk synth "*"     # all stacks in app
+# different context values for each stack
+cdk synth --context Stack1:key=value Stack2:key=value Stack1 Stack2
+
+cdk deploy        # if app contains only one stack
+cdk deploy MyStack
+  cdk deploy MyStack -tags tag-key=tag-value
+cdk deploy Stack1 Stack2
+cdk deploy "*"    # all stacks in app 
+
+# when you have multiple apps, also you can change in cdk.json which app to run, e.g. "app": "npx ts-node --prefer-ts-exts bin/multi-stacks-app.ts" 
+cdk deploy --app "npx ts-node --prefer-ts-exts bin/app1.ts" 
+cdk deploy --app "npx ts-node --prefer-ts-exts bin/app2.ts"
+
+cdk destroy 
+
+# work with multiple stacks:
+cdk ls  # list all stacks
+
+Construct is the fundamental building block — represents a cloud component and encapsulates everything AWS CloudFormation needs to create that component.
+Diagram: TypeScript Type Declaration vs Runtime Implementation in CDK
+Your CDK Code
+    |
+    | -- new lambda.CfnFunction(this, 'MyLambda', props)
+    |        |
+    |        | -- TypeScript compiler checks props against
+    |        |    lambda.CfnFunctionProps interface (in .d.ts file)
+    |        |
+    |        | -- TypeScript checks class signature from
+    |             lambda.CfnFunction class declaration (in .d.ts file)
+    |
+    V
+TypeScript Definition Files (.d.ts)
+    |
+    |-- Declare class CfnFunction (no implementation, only types)
+    |-- Interface CfnFunctionProps (defines allowed constructor props)
+    |
+    V
+JavaScript Implementation Files (.js)
+    |
+    |-- Real constructor function CfnFunction(scope, id, props) {
+    |       this.functionName = props.functionName;
+    |       this.runtime = props.runtime;
+    |       ...
+    |       super(...);  // calls base class to register resource
+    |    }
+    |
+    V
+Node.js Runtime
+    |
+    |-- Instantiated CfnFunction object with properties set
+    |-- Interacts with AWS CloudFormation to create/update resources 
+
+    
+    Actual js implementation looks like below
+    ```
+    class CfnFunction extends CfnResource {
+      constructor(scope, id, props) {
+      super(scope, id, props);
+    this.functionName = props.functionName;
+    this.runtime = props.runtime;
+    this.handler = props.handler;
+    // other logic
+      }
+    }
+    ```
+    At runtime, the instantiated object now has these properties available:
+    ```
+    const myFunc = new lambda.CfnFunction(...);
+    console.log(myFunc.functionName); 
+    ```
+
+So, The functionName?: string property appears in the .d.ts (the declared class) to tell TypeScript:
+“This class has an optional property called functionName of type string.”
+Then, in the actual .js implementation file, the code assigns the value, usually in the constructor or methods, like:
+this.functionName = props.functionName;
+They have to match in shape and naming because:
+  - The .d.ts file is the type contract for your editor and compiler.
+  - The .js file is the working implementation.
+If these differ, you'd get type errors or runtime inconsistencies. So AWS CDK keeps these aligned: 
+the .d.ts tells you what you can use, and the .js ensures it actually exists and works at runtime.
+
+
+cdk list (ls)	Lists the stacks in the app
+cdk synthesize (synth)	Synthesizes and prints the CloudFormation template for one or more specified stacks
+cdk bootstrap	Deploys the CDK Toolkit staging stack
+cdk deploy	Deploys one or more specified stacks
+cdk destroy	Destroys one or more specified stacks
+
+cdk diff	Compares the specified stack and its dependencies with the deployed stacks or a local CloudFormation template
+  cdk diff --no-deploy 
+    Compares current local template (current cdk code) with last synthesized template in the cdk.out folder.
+    This is useful for multi-branch development, before pushing to AWS
+  
+  # synthesize stack to local file
+  cdk synth > template.yaml
+  # diff against another local file
+  cdk diff --template template.yaml other-template.yaml
+
+
+cdk import	Uses CloudFormation resource imports to bring existing resources into a stack managed by CDK
+cdk metadata	Displays metadata about the specified stack
+cdk init	Creates a new CDK project in the current directory from a specified template
+cdk context	Manages cached context values
+cdk docs (doc)	Opens the CDK API Reference in your browser
+cdk doctor	Checks your CDK project for potential problems

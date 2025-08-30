@@ -1,0 +1,77 @@
+CDK tags - applied to construct. When applied, recursively all childred from this constructs will implement tags 
+
+You can use Tags: Class to apply tags to cdk constructs
+Every CDK app is a tree of constructs:
+    App (root)
+        Stack
+            Bucket
+            Instance
+            Nested Construct
+Each construct is a node in this tree.
+
+
+Tags Class: Key Methods
+- add(key, value, props?)
+    Adds tags to the node of a construct (such as an AWS resource) and all its taggable children.
+    Used to assign metadata to resources for identification, automation, or billing.
+    props is optional and can specify details like if a tag should apply to children or stack constraints.
+    
+
+- remove(key, props?)
+    Removes tags from the node of a construct and all its taggable children.
+    This helps to dynamically manage or clean up tagging rules in code.
+    props is also optional here for additional control during removal.
+
+- static of(scope)
+    Returns the tags API for a given scope (e.g., a construct or stack).
+    This static method allows retrieving the tagging interface for a specific part of the construct tree, making tag operations context-aware and efficient
+
+        import * as cdk from 'aws-cdk-lib';
+
+        const app = new cdk.App();
+        const stack = new cdk.Stack(app, 'MyStack');
+
+        const bucket = new s3.Bucket(stack, 'MyBucket');
+
+        // Attach tags at stack level. This is the instance method you call on that tagging API.
+        cdk.Tags.of(stack).add('environment', 'dev');
+
+        // Attach tags at bucket level
+        cdk.Tags.of(bucket).add('team', 'backend');
+
+What happens internally
+    Tags.of(stack) → returns a TagManager object that is attached to that scope (stack).
+    add('environment', 'dev') → walks through the stack’s construct tree, marking resources so that CloudFormation will add the tag.
+    Tags.of(bucket) → returns the TagManager just for that bucket scope, so the tag applies only to it (and its children, if any).
+
+Programming perspective analogy
+    Static method (of) → Instead of creating new Tags with new, CDK makes you ask for the tagging manager of a given construct.
+    Encapsulation → Each construct keeps track of its children and their tags. You can’t directly change _children or _tags; 
+    instead you go through the Tags.of(scope) API.
+    Context-aware → If you call Tags.of(stack), you get a tagging interface that knows "I’m tagging at stack level." 
+    If you call Tags.of(bucket), it knows "I’m tagging only this bucket.
+
+props?
+1) Priority property is used when conflict with the same tag
+If priority is the same then the tag which closer to the bottom of the construct tree is applied
+2) Exclude Resources - to remove resources from applying the tags
+3) Include Resources - to apply tags only on specific resources within the construct tree
+
+Advanced Tagging
+Tags.of(scope).add(key, value) is the standard way to add tags to constructs in the AWS CDK. It recursively tags all the taggable resources under the given scope. This applies the same key and value to all the children constructs.
+
+However, there might be a scenario, where you need to tag a more dynamic value to the constructs in the tree. For instance,  you might want to tag  each resource in a stack containing the resource's path.
+
+Aspects are a way to apply an operation to all constructs in a given scope. We will learn aspects in more detail later in this course. Tags are implemented using Aspects. To tag each of the resources in a scope, in a dynamic manner, you can write an aspect and apply the tag in the aspect's  visit() method. 
+
+Here is an example to tag each of the resources inside a stack, with the resource specific path. We are creating a PathTagger aspect here and using its visit method to implement our dynamic tagging.
+
+
+
+class PathTagger implements cdk.IAspect {
+  visit(node: IConstruct) {
+    new cdk.Tag("aws-cdk-path", node.node.path).visit(node);
+  }
+} 
+stack = new MyStack(app);
+cdk.Aspects.of(stack).add(new PathTagger())

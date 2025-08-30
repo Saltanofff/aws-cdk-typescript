@@ -1,0 +1,152 @@
+Identifiers: 
+- Construct ID - identified when we pass the id, should be unique within the scope
+
+- Path -  the collection of constructs as tree - built automatically by combining the ids of all parent constructs.
+    # put into metadata field of the Cfn template as { "aws:cdk:path": "MyStack/my-first-bucket/Resource" } 
+    How is it used?
+    Internally, CDK uses the path to uniquely identify resources across the construct tree.
+    When CDK synthesizes to CloudFormation, it converts the path into logical IDs for resources (though sometimes it hashes/shortens them to avoid overly long names).
+    It prevents conflicts: two constructs can have the same id as long as their paths are different. 
+
+    const bucket = new s3.Bucket(stack, 'MyBucket');
+    console.log(bucket.node.path); 
+    Output: MyStack/MyBucket
+
+- Unique ID
+- Address
+- Logical ID - id in the Cfn template must be unique, usually defined after resources field. To make this ID, cdk concatenate (path-elements) + 8 digit hash value.
+    (uid = Names.unique_id(my_construct))
+    If the path is too long then Address concept is used which is just SHA-1 hash of path (addr = my_construct.node.addr) 
+
+    Because this id should be consistant within the Cfn template it is not advised to change parent, id of construct which affects it!!!
+
+
+- Physical ID - basically the name of the deployed resource like real bucket name. If you need to redeploy the resource it is better not to provide bucket name within the 
+    cdk code itself like bucketName: 'my-bucket' because in this case cdk can not recreate the resource with another name since there will be duplicate name of it
+
+- Refer Outside Resources (when we dont have it in our app) - creating proxy object (you reference this resource but not link to the code, 
+    so any changes can not be affected by the code)
+
+    export class MyStack extends cdk.Stack {
+      constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+        super(scope, id, props);
+
+        // Import an existing VPC by ID (proxy object)
+        const vpc = ec2.Vpc.fromLookup(this, 'ImportedVPC', {
+          vpcId: 'vpc-0123456789abcdef0',
+        });
+
+        // Now you can use this VPC in your resources
+        new ec2.SecurityGroup(this, 'MySG', {
+          vpc, // reference to the external VPC
+          allowAllOutbound: true,
+          description: 'SG for imported VPC',
+        });
+      }
+    }
+
+    //Vpc.fromLookup() returns a proxy object (IVpc) — CDK knows it’s a VPC but does not manage it
+    //The VPC information will be cached in cdk.context.json and the same VPC will be used on future runs. 
+    //To refresh the lookup, you will have to evict the value from the cache using the cdk context
+
+
+- Refer Other Stack Resources - 
+
+stack A 
+
+export class DatabaseStack extends cdk.Stack {
+  public readonly table: dynamodb.TableV2;  // property defined in the class, It makes the table accessible outside the stack. TableV2 is a type of class
+  //If you didn’t define this property, the table would only exist inside the constructor as a local variable. Then other stacks (or code outside) couldn’t reference it.
+    
+  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+    super(scope, id, props);
+
+    # by using this.table we say “Attach this newly created DynamoDB table to the table property of the current DatabaseStack object"
+    this.table = new dynamodb.TableV2(this, 'ServiceATable', {  
+      partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+    });
+  }
+}
+
+#const dbStack = new DatabaseStack(app, 'DatabaseStack');
+#console.log(dbStack.table); // <-- you can access the DynamoDB table here
+
+Stack B 
+
+export class ServiceStack extends cdk.Stack {
+ // & { table: dynamodb.ITable } The & means intersection type in TypeScript. It merges two type definitions together.
+ // "This props object must have everything from cdk.StackProps AND an extra property called table of type dynamodb.ITable
+    // dynamodb.ITable is an interface in CDK that represents a DynamoDB table. Instead of requiring the full TableV2 construct, it accepts anything that implements ITable.
+       //Example: a table created in another stack (TableV2)
+       //Example: a table imported with Table.fromTableArn
+    //This gives flexibility — the stack doesn’t care how the table is created, just that it behaves like an ITable.
+  
+  constructor(scope: Construct, id: string, props: cdk.StackProps & { table: dynamodb.ITable }) {
+    super(scope, id, props);
+
+    // create a Lambda function that uses the table
+    const fn = new lambda.Function(this, 'ServiceLambda', {
+      runtime: lambda.Runtime.NODEJS_18_X,
+      handler: 'index.handler',
+      code: lambda.Code.fromInline('exports.handler = async () => "Hello";'),
+    });
+
+    //  Grant Lambda access to the DynamoDB table
+    props.table.grantReadWriteData(fn);
+  }
+}
+
+Group together in app 
+
+const app = new cdk.App();
+
+const dbStack = new DatabaseStack(app, 'DatabaseStack');
+new ServiceStack(app, 'ServiceStack', {
+  table: dbStack.table, //  Pass object reference across stacks
+});
+
+1. Why interfaces like ITable exist
+
+For almost every AWS service in CDK, you’ll see a construct class (e.g. TableV2) and a corresponding interface (e.g. ITable).
+The construct (TableV2) means: “This stack is creating and managing a real table.”
+The interface (ITable) means: “This stack just needs to interact with any table — doesn’t matter if I created it here, or if I imported it from somewhere else.”
+This pattern is consistent across CDK.
+
+2. IF you want to pass multiple resources from other Stacks, you could create new interface which extends original one and pass it then as new object: 
+
+interface ConsumerStackProps extends cdk.StackProps {
+  table: dynamodb.ITable;
+  bucket: s3.IBucket;
+}
+
+export class ConsumerStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: ConsumerStackProps) {
+    super(scope, id, props);
+
+    // Use the table and bucket from another stack
+    props.table.grantReadWriteData(new cdk.aws_iam.Role(this, 'Role', {
+      assumedBy: new cdk.aws_iam.ServicePrincipal('lambda.amazonaws.com')
+    }));
+
+    new cdk.aws_lambda.Function(this, 'MyLambda', {
+      runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+      handler: 'index.handler',
+      code: cdk.aws_lambda.Code.fromInline('exports.handler = () => "Hello";'),
+      environment: {
+        TABLE_NAME: props.table.tableName,
+        BUCKET_NAME: props.bucket.bucketName,
+      }
+    });
+  }
+}
+
+App: Instantiate stacks and pass resources
+
+const app = new cdk.App();
+
+const dataStack = new DataStack(app, 'DataStack');
+
+new ConsumerStack(app, 'ConsumerStack', {
+  table: dataStack.table,
+  bucket: dataStack.bucket,
+});
